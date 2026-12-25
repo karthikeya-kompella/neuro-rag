@@ -1,134 +1,86 @@
-🧠 NeuroRAG — Explainable EEG-Based Stress Detection via Retrieval-Augmented Generation
+# NeuroRAG
+
+**An experiment: can an AI explain a stress reading from brain signals, by comparing it with similar recordings?**
+
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.20677189.svg)](https://doi.org/10.5281/zenodo.20677189)
 
-The first system combining EEG biomarker embeddings, clinical narrative generation, and RAG-based LLM reasoning for explainable stress assessment.
+Most EEG stress detectors answer with one word: "stressed". NeuroRAG tries to say why. It measures known signs in the signal, finds the five most similar recordings and asks a language model to explain the result with them.
 
+**Status: early research with a weak result.** The explanations read well, but the search for similar recordings is barely better than guessing. Details are below. This isn't a medical tool.
 
+## How it works
 
+```mermaid
+flowchart LR
+    E([EEG recording]) --> F[Clean the signal<br/>0.5 to 45 Hz]
+    F --> B[Measure the signs<br/>TAR, FAA, engagement]
+    B --> V[35 numbers per recording]
+    V --> S[(SQLite)]
+    S --> R[5 most similar recordings]
+    R --> L{{Language model}}
+    B --> L
+    L --> X([Explanation])
+```
 
+| Sign | What it is | Usually read as |
+|---|---|---|
+| **TAR** | Theta power divided by alpha power | Tiredness, mental load |
+| **FAA** | Difference in alpha between the left and right front | Mood, stress |
+| **Engagement index** | Beta divided by alpha plus theta | Concentration |
 
-📌 What is NeuroRAG?
+The **stress score** is a formula I chose: 40% FAA, 30% TAR and 30% engagement. It isn't learned from data and no doctor has checked it.
 
-Most EEG stress detection systems work like this:
+## Results
 
-Brain signals → AI model → "Stressed" ✓
+112 recordings, 5 situations:
 
-That's it. One word. No explanation. No evidence. No clinical value.
+| Situation | Recordings | Mean stress score | High stress |
+|---|---|---|---|
+| Stroop test (name the ink colour) | 24 | 0.502 | 33.3% |
+| Hard maths problems | 22 | 0.428 | 13.6% |
+| Trier mental challenge | 24 | 0.418 | 12.5% |
+| Relaxing music | 20 | 0.332 | 10.0% |
+| Horror video | 22 | 0.302 | 9.1% |
 
-NeuroRAG works like this:
+**What looks promising:** the three thinking tasks score higher than music, as you would expect.
 
-Brain signals → Biomarkers → Clinical Narrative → RAG Retrieval → LLM Assessment
-                                                        ↑
-                                          5 similar historical EEG cases
+**What didn't work:** I checked how often the similar recordings come from the same situation, leaving out the recording itself. That was **24.1%**, and guessing would give about 20%. So the 35 numbers don't separate the situations well.
 
-A clinician gets: why the person is stressed, which brain regions are involved, how it compares to historical cases, and what to do about it.
+## What I learned
 
+- **Check retrieval on its own.** The language model wrote confident explanations even when the similar cases were poor. Good text hid a weak search.
+- **Leave the recording out of its own search.** My first small check gave 100%, because each recording found itself.
+- **The features matter more than the model.** Raw band powers differ a lot between people, so the vectors mostly don't capture the situation.
 
-📊 Key Results (N = 112 EEG Recordings, 5 Conditions)
+## What I would do next
 
-ConditionnMean StressMean TAR% HIGH_STRESSSCWT (Stroop Test)240.5022.50533.3%CMPS (Math Problems)220.4282.60313.6%TMCT (Mental Challenge)240.4182.31412.5%MUSIC (Relaxing Music)200.3321.80010.0%HORROR (Horror Video)220.3021.4119.1%
+1. Compare each person with their own resting state, and scale the features
+2. Keep all recordings of one person in either the training or the test part
+3. Compare with a simple classifier on the same features
+4. Check the stress score against questionnaires or a clinician
 
-Retrieval Accuracy: 24.1% (27/112) vs 20% random baseline
+## Run it
 
-🔑 Key Finding
+You need Python, Jupyter and an [OpenRouter](https://openrouter.ai) key.
 
-Horror video stimulation produces LOW_STRESS labels (9.1% HIGH_STRESS) despite being emotionally intense. NeuroRAG correctly distinguishes prefrontal cognitive stress (TAR, FAA) from limbic emotional arousal — a clinically critical distinction invisible to black-box classifiers.
+```bash
+pip install mne numpy scipy pandas matplotlib tqdm requests chromadb
+```
 
+1. Open `neurorag_READY.ipynb` and set `DATASET_ROOT`, `DB_PATH` and your key at the places marked in the notebook. Run cells 1 to 13.
+2. Open `neurorag_EDA.ipynb` for the charts and the retrieval check.
 
-🏗️ System Architecture
+The recordings are in the five folders of this repository, as `.edf` files from the public "EEG Recordings Dataset for Mental Stress Detection".
 
-┌─────────────────────────────────────────────────────────────┐
-│                        NeuroRAG Pipeline                     │
-├─────────────────────────────────────────────────────────────┤
-│                                                              │
-│  EEG Signals (AF3, T7, Pz, T8, AF4)                        │
-│       │                                                      │
-│       ▼                                                      │
-│  Preprocessing (MNE-Python, bandpass 0.5-45Hz, notch 50Hz) │
-│       │                                                      │
-│       ▼                                                      │
-│  Biomarker Extraction                                        │
-│  ├── TAR  = Theta/Alpha Ratio     (cognitive fatigue)       │
-│  ├── FAA  = Frontal Alpha Asymmetry (withdrawal/anxiety)    │
-│  └── EI   = Engagement Index      (cognitive load)          │
-│       │                                                      │
-│       ▼                                                      │
-│  Clinical Narrative Generation (rule-based templates)       │
-│  "High TAR (2.50) — cognitive fatigue. Right frontal        │
-│   alpha dominance — withdrawal motivation..."               │
-│       │                                                      │
-│       ▼                                                      │
-│  35-dim Biomarker Embedding → SQLite Database               │
-│       │                                                      │
-│       ▼  (at inference time)                                 │
-│  Cosine Similarity → Top-5 Historical Cases Retrieved       │
-│       │                                                      │
-│       ▼                                                      │
-│  LLM (GPT-class) → Evidence-Grounded Clinical Report       │
-│                                                              │
-└─────────────────────────────────────────────────────────────┘
+## Cite
 
-
-📁 Repository Structure
-
-NeuroRAG/
-├── neurorag_READY.ipynb      # Main pipeline: preprocessing → RAG → LLM
-├── neurorag_EDA.ipynb        # EDA: stress distributions, confusion matrix
-├── neurorag_summary.csv      # Quantitative results (all 112 recordings)
-├── NeuroRAG_Paper.pdf        # Full research paper (Zenodo preprint)
-└── README.md
-
-
-⚙️ Setup & Installation
-
-bashgit clone https://github.com/YOUR_USERNAME/NeuroRAG.git
-cd NeuroRAG
-
-pip install mne scipy numpy pandas matplotlib seaborn openai
-
-Set your LLM API key:
-
-python# In neurorag_READY.ipynb, Cell 1:
-OPENROUTER_API_KEY = "your_key_here"
-
-Run in order:
-
-
-neurorag_READY.ipynb — builds the database and runs the RAG pipeline
-neurorag_EDA.ipynb — generates all visualizations and the summary CSV
-
-
-
-🧬 Biomarker Embedding (35 Dimensions)
-
-DimsFeatureNeuroscience Meaning0–4Mean band powers (δ,θ,α,β,γ)Global brain state5–24Per-channel relative powersSpatial stress distribution25TARCognitive fatigue26FAAEmotional valence / withdrawal27EIActive cognitive load28Stress scoreComposite [0,1]29–33Absolute alpha per channelFrontal relaxation map34Frontal beta asymmetryHemispheric load imbalance
-
-
-📄 Citation
-
-If you use this work, please cite:
-
-bibtex@misc{karthikeya2026neurorag,
-  title   = {NeuroRAG: An Explainable EEG-Based Stress Detection System
-             Using Retrieval-Augmented Generation},
-  author  = {Karthikeya},
-  year    = {2026},
-  url     = {https://zenodo.org/YOUR_LINK_HERE},
-  note    = {Zenodo Preprint}
+```bibtex
+@misc{karthikeya2026neurorag,
+  title  = {NeuroRAG: An Explainable EEG-Based Stress Detection System Using Retrieval-Augmented Generation},
+  author = {Karthikeya},
+  year   = {2026},
+  doi    = {10.5281/zenodo.20677189}
 }
+```
 
-
-
-👤 Author
-
-Karthikeya
-B.Tech CSE (Data Analytics) — VIT-AP University, India
-AI Engineer | Agentic AI | LLM Systems
-
-
-
-
-
-📜 License
-
-This work is licensed under Creative Commons Attribution 4.0 International (CC BY 4.0).
+Licence: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
